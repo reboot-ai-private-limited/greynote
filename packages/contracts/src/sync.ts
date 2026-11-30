@@ -485,6 +485,9 @@ export interface PlanningSnapshot {
     /** Where the day starts and ends (2026-11-26); absent from older servers. */
     fromPlaceId?: string | null | undefined;
     toPlaceId?: string | null | undefined;
+    /** The places' names (2026-11-30); absent from older servers. */
+    fromPlaceName?: string | null | undefined;
+    toPlaceName?: string | null | undefined;
     /** The doctors to call: the MR's picks plus missed calls carried over. */
     doctors: Array<{ doctorId: string; carriedFrom: string | null }>;
     remarks: string | null;
@@ -511,6 +514,9 @@ export interface PlanningSnapshot {
       routeIds: string[];
       fromPlaceId?: string | null | undefined;
       toPlaceId?: string | null | undefined;
+      /** The places' names (2026-11-30); absent from older servers. */
+      fromPlaceName?: string | null | undefined;
+      toPlaceName?: string | null | undefined;
       remarks: string | null;
     }>;
     revision: number;
