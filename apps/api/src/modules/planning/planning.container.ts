@@ -22,7 +22,8 @@ import { CarryOver } from './application/carryOver.js';
 import { DoctorReleases } from './application/doctorReleases.js';
 import { LeaverPlans } from './application/leaverPlans.js';
 import { OffDays } from './application/offDays.js';
-import type { PlanOffDaysSource } from './domain/offDays.js';
+import { LeavePlanClearer } from './application/leavePlanClearer.js';
+import type { PlanLeaveDaysSource, PlanOffDaysSource } from './domain/offDays.js';
 import { ManagerScope } from './application/managerScope.js';
 import { SetDailyPlanUseCase } from './application/usecases/setDailyPlan.usecase.js';
 import { ListTeamRoutesUseCase, RouteOptionsUseCase } from './application/usecases/teamRoutes.usecase.js';
@@ -68,6 +69,8 @@ export interface PlanningContainer {
   bindDoctorSources(doctors: DoctorDirectoryPort, called: CalledDoctorsPort): void;
   /** HR (the weekly off and the holidays of an employee's main HQ) sits on Planning's tier; handed in once both exist. Until then no day is locked. */
   bindOffDays(source: PlanOffDaysSource): void;
+  /** HR again: the days of the employee's leaves still in play, locked on the Tour Plan after today (2026-11-30). Until bound, none. */
+  bindLeaveDays(source: PlanLeaveDaysSource): void;
   /** The one-off `migrate:inherit-monthly` script's entry point. */
   backfillInheritedDays(apply: boolean): Promise<{ approvedMonthlyPlans: number; dailyPlansWritten: number }>;
 }
@@ -89,7 +92,7 @@ export function buildPlanningContainer(
 
   // 2. Use cases
   const deadlines = new PlanDeadlines(config);
-  const offDays = new OffDays();
+  const offDays = new OffDays(() => deadlines.today());
   const dayLocks = new PlanDayLocks(dailyPlans, approvals, deadlines);
   const reopenGrant = (kind: PlanKind) => makeReopenGrantHandler(kind, dailyPlans, monthlyPlans, grants, config, deadlines.now);
   // Plans are approved once, by the submitter's manager or by Admin, whoever acts first (managerOnly). A Daily Plan's
@@ -100,14 +103,14 @@ export function buildPlanningContainer(
   const scope = new ManagerScope(users, config, routes, { plans: dailyPlans, approvals });
   const submitter = new PlanSubmitter(users, routes, approvals, grants, transactions, deadlines.now, scope);
   const carryOver = new CarryOver(dailyPlans, approvals, config, (id) => scope.isManager(id));
-  const submitDaily = new SubmitDailyPlanUseCase(dailyPlans, deadlines, submitter, approvals, carryOver, (u, m) => status.isMonthlyPlanApproved(u, m), scope, monthlyPlans);
-  const setDoctors = new SetDailyPlanDoctorsUseCase(dailyPlans, approvals, carryOver, views, scope);
+  const submitDaily = new SubmitDailyPlanUseCase(dailyPlans, deadlines, submitter, approvals, carryOver, (u, m) => status.isMonthlyPlanApproved(u, m), scope, monthlyPlans, offDays);
+  const setDoctors = new SetDailyPlanDoctorsUseCase(dailyPlans, approvals, carryOver, views, scope, offDays);
   const teamRoutes = new ListTeamRoutesUseCase(users, routes, scope, carryOver);
   const routeOptions = new RouteOptionsUseCase(users, routes, scope, carryOver);
   const workWithOptions = new WorkWithOptionsUseCase(dailyPlans, users, scope);
   const planPlacesUseCase = new PlanPlacesUseCase(routes, users, scope);
   const teamSuggest = new SuggestFromTeamUseCase(dailyPlans, monthlyPlans, approvals, users, carryOver, scope);
-  const setDay = new SetDailyPlanUseCase(dailyPlans, approvals, users, submitter, carryOver, scope, views, routes);
+  const setDay = new SetDailyPlanUseCase(dailyPlans, approvals, users, submitter, carryOver, scope, views, routes, offDays);
   const getDaily = new GetDailyPlanUseCase(dailyPlans, users, views, routes, () => carryOver.directory());
   const listDaily = new ListDailyPlansUseCase(dailyPlans, views);
   const planPlaces = new PlanPlaces(routes);
@@ -121,6 +124,7 @@ export function buildPlanningContainer(
   const revokeLate = new RevokeLateSubmitUseCase(grants, deadlines.now);
   const doctorReleases = new DoctorReleases(dailyPlans, approvals, deadlines);
   const leaverPlans = new LeaverPlans(dailyPlans, monthlyPlans, approvals);
+  const leaveClearer = new LeavePlanClearer(monthlyPlans, dailyPlans, approvals, offDays, () => deadlines.today(), deadlines.now);
 
   // What the phone caches of Planning: the MR's own Plans, with their status for the day's gate.
   sync.registerSource(
@@ -146,7 +150,7 @@ export function buildPlanningContainer(
   };
   const amendDaily = new AmendDailyPlanUseCase(dailyPlans, users, submitter, deadlines, views, () => dayReported, scope, approvals, async (plan, by) => {
     await mirrorDayIntoMonth(plan, by, monthlyPlans, deadlines.now());
-  }, monthlyPlans, planPlaces);
+  }, monthlyPlans, planPlaces, offDays);
 
   const planOwnerRoutes = new ListPlanOwnerRoutesUseCase(monthlyPlans, users, routes, scope);
   const amendMonthly = new AmendMonthlyPlanUseCase(monthlyPlans, users, approvals, submitter, views, offDays, deadlines.now, { deadlines, daily: dailyPlans, transactions }, dayLocks, planPlaces);
@@ -159,6 +163,7 @@ export function buildPlanningContainer(
         routeIds.length === 0 ? 0 : DailyPlanModel.countDocuments({ planDate: { $gte: fromDate }, routeIds: { $in: routeIds.map((id) => new Types.ObjectId(id)) } }),
       countLeaverPlans: (userId, lastWorkingDay) => leaverPlans.count(userId, lastWorkingDay),
       closeLeaverPlans: (userId, lastWorkingDay) => leaverPlans.close(userId, lastWorkingDay),
+      clearPlannedDaysForLeave: (userId, dates, by, ctx) => leaveClearer.clear(userId, dates, by, ctx),
       countPlansWithDoctor: (doctorId) => doctorReleases.count(doctorId),
       // A doctor has one assignee, so any editable plan listing it is that person's or a manager's above them: clear them all.
       releaseDoctor: (doctorId, _userId) => doctorReleases.release(doctorId, null),
@@ -181,6 +186,7 @@ export function buildPlanningContainer(
           status: (await status.monthly(userId, planMonth)) ?? 'DRAFT',
           entries: plan.entries.map((e) => ({ date: e.planDate, workingType: e.workingType, dayKind: e.dayKind, routeIds: e.routeIds, fromPlaceId: e.fromPlaceId ?? null, toPlaceId: e.toPlaceId ?? null, workWith: e.workWith, remarks: e.remarks, returnDate: e.returnDate })),
           offDays: await offDays.forMonth(userId, planMonth),
+          leaveDays: await offDays.leavesForMonth(userId, planMonth),
         };
       },
       getDailyPlanStatus: (userId, planDate) => status.daily(userId, planDate),
@@ -192,6 +198,7 @@ export function buildPlanningContainer(
     },
     bindDoctorSources: (doctors, called) => carryOver.bind(doctors, called),
     bindOffDays: (source) => offDays.bind(source),
+    bindLeaveDays: (source) => offDays.bindLeave(source),
     buildRouter: () =>
       buildPlanningRouter(
         makePlanningControllers({
