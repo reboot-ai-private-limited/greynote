@@ -1,4 +1,4 @@
-import type { PlanningSnapshot } from '@greynote/contracts';
+import type { PlanDoctorCard, PlanningSnapshot } from '@greynote/contracts';
 import type { SyncSourceDefinition } from '@/modules/sync/sync.public.js';
 import { addDays, monthRange } from '@/shared/time/businessTime.js';
 import type { UserDirectoryPort } from '../domain/userDirectory.port.js';
@@ -28,7 +28,7 @@ const nextMonth = (month: string): string => {
  * and submitting a Plan need a connection and aren't synced. Left out: revision counters' internals, the
  * resubmit counter and timestamps that only churn.
  */
-export function makePlanningSource(deps: { deadlines: PlanDeadlines; daily: ListDailyPlansUseCase; monthly: ListMonthlyPlansUseCase; offDays: OffDays; users: UserDirectoryPort; owed: (userId: string, today: string) => Promise<Array<{ doctorId: string; carriedFrom: string }>>; windows?: (userId: string, planMonth: string) => Promise<{ submitDeadline: Date; lateSubmitAllowedUntil: Date | null }>; places?: RouteDirectoryPort }): SyncSourceDefinition {
+export function makePlanningSource(deps: { deadlines: PlanDeadlines; daily: ListDailyPlansUseCase; monthly: ListMonthlyPlansUseCase; offDays: OffDays; users: UserDirectoryPort; owed: (userId: string, today: string) => Promise<Array<{ doctorId: string; carriedFrom: string }>>; planDoctors?: (userId: string, doctorIds: string[]) => Promise<PlanDoctorCard[] | null>; windows?: (userId: string, planMonth: string) => Promise<{ submitDeadline: Date; lateSubmitAllowedUntil: Date | null }>; places?: RouteDirectoryPort }): SyncSourceDefinition {
   return {
     name: PLANNING_SYNC_SOURCE,
     async snapshot(userId): Promise<PlanningSnapshot> {
@@ -42,6 +42,11 @@ export function makePlanningSource(deps: { deadlines: PlanDeadlines; daily: List
         deps.owed(userId, today),
         deps.windows ? Promise.all([month, nextMonth(month)].map(async (m) => ({ planMonth: m, ...(await deps.windows!(userId, m)) }))) : Promise.resolve(null),
       ]);
+      // A manager's doctors on today's plan, and any still owed, with what Dr Call needs (2026-12-01): null for an MR, whose are all their own.
+      const todays = daily.find((p) => p.planDate === today);
+      const planDoctors = deps.planDoctors
+        ? await deps.planDoctors(userId, [...new Set([...(todays?.doctors ?? []).map((d) => d.doctorId), ...owedDoctors.map((d) => d.doctorId)])])
+        : null;
       const days = [...daily, ...monthly.flatMap((p) => p.entries)];
       const [peopleOf, placesOf] = await Promise.all([makePlanPeopleNamer(deps.users, days), deps.places ? makePlaceNamer(deps.places, days) : null]);
       // Each day's From / To names (2026-11-30), so the phone can say "Siliguri" for a place outside its own HQ's cached ones.
@@ -49,6 +54,7 @@ export function makePlanningSource(deps: { deadlines: PlanDeadlines; daily: List
       return {
         today,
         owedDoctors,
+        ...(planDoctors ? { planDoctors } : {}),
         ...(windows ? { monthWindows: windows.map((w) => ({ planMonth: w.planMonth, submitDeadline: w.submitDeadline.toISOString(), lateSubmitAllowedUntil: w.lateSubmitAllowedUntil?.toISOString() ?? null })) } : {}),
         dailyPlans: daily.map((p) => ({
           id: p.id,
