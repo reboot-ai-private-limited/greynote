@@ -1,7 +1,7 @@
 import type { ApprovalRequest } from '@/modules/approval/approval.public.js';
 import { AppError } from '@/shared/errors/AppError.js';
 import type { DailyPlanRepositoryPort } from '../../domain/dailyPlan.repository.port.js';
-import { isFieldDay } from '../../domain/plan.js';
+import { isFieldDay, workPlaceOf } from '../../domain/plan.js';
 import { leaveDayError } from '../../domain/offDays.js';
 import type { OffDays } from '../offDays.js';
 import { isEditableBySubmitter } from '@/modules/approval/approval.public.js';
@@ -46,7 +46,7 @@ export class SubmitDailyPlanUseCase {
     if (isFieldDay(plan.workingType) && (!request || isEditableBySubmitter(request.status))) {
       // A manager's doctors are their work-with people's approved picks, refreshed here (2026-11-27); an MR's are their picks plus what is owed.
       const doctors = (await this.scope.isManager(plan.userId))
-        ? await this.scope.teamDoctors(plan.userId, plan.planDate, plan.toPlaceId ?? null, plan.workWith)
+        ? await this.scope.teamDoctors(plan.userId, plan.planDate, workPlaceOf(plan), plan.workWith)
         : await this.carryOver.compose(plan, plan.doctors.filter((d) => d.carriedFrom === null).map((d) => d.doctorId), await this.scope.doctorScope(plan.userId, plan.workWith));
       const changed = doctors.length !== plan.doctors.length || doctors.some((d, i) => d.doctorId !== plan.doctors[i]?.doctorId || d.carriedFrom !== plan.doctors[i]?.carriedFrom);
       if (changed) {

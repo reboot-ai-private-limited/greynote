@@ -66,6 +66,22 @@ describe('doctor list and carry-over', () => {
     await expect(kit.setDoctors.execute(MR, '2026-10-06', ['d9'])).rejects.toThrow();
   });
 
+  it('offers the doctors at the place a day ends back home from, not the home place (2026-12-04)', async () => {
+    kit.doctors.set(MR, [
+      { id: 'gtk-doc', routeId: ROUTE, placeId: 'gtk' },
+      { id: 'slg-doc', routeId: ROUTE, placeId: 'slg' },
+    ]);
+    const body = { workingType: 'FIELD_WORK' as const, dayKind: 'NORMAL' as const, workWith: [], routeIds: [ROUTE], fromPlaceId: 'gtk', toPlaceId: 'slg', remarks: null };
+    // Gangtok → Siliguri, working at Gangtok: Gangtok doctors only.
+    await kit.dailyPlans.save(MR, '2026-10-06', { ...body, workAt: 'FROM' }, null);
+    expect((await kit.setDoctors.execute(MR, '2026-10-06', ['gtk-doc'])).doctors).toEqual([{ doctorId: 'gtk-doc', carriedFrom: null }]);
+    await expect(kit.setDoctors.execute(MR, '2026-10-06', ['slg-doc'])).rejects.toThrow(/not at the place this day works at/);
+    // The same From → To without a choice works at To, as before.
+    await kit.dailyPlans.save(MR, '2026-10-07', body, null);
+    expect((await kit.setDoctors.execute(MR, '2026-10-07', ['slg-doc'])).doctors).toEqual([{ doctorId: 'slg-doc', carriedFrom: null }]);
+    await expect(kit.setDoctors.execute(MR, '2026-10-07', ['gtk-doc'])).rejects.toThrow();
+  });
+
   it('stops carrying at month end by default, after N days when set, and never when forever', async () => {
     await approvedDay('2026-09-29', ['d1']);
     expect(await kit.carryOver.pending(MR, '2026-10-01')).toEqual([]);
