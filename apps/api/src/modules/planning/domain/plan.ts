@@ -46,6 +46,8 @@ export interface PlanDay {
    * Doctors, chemists and "Works with" follow this place. Null or absent: the To place, as before. Only the Tour Plan sets it.
    */
   workAt?: WorkAt | null | undefined;
+  /** "Return day" as the person set it, on an Out-station route only (2026-12-07); null: pay reads it from From and To. */
+  returnDay?: boolean | null | undefined;
   remarks: string | null;
 }
 
@@ -64,7 +66,8 @@ export const sameDay = (a: PlanDay, b: PlanDay): boolean =>
   [...a.routeIds].sort().join() === [...b.routeIds].sort().join() &&
   (a.fromPlaceId ?? null) === (b.fromPlaceId ?? null) &&
   (a.toPlaceId ?? null) === (b.toPlaceId ?? null) &&
-  workPlaceOf(a) === workPlaceOf(b) &&
+  workPlaceOf(a) === workPlaceOf(b) && // A day saved before "Return day" has none: that is not a change.
+  (a.returnDay == null || b.returnDay == null || a.returnDay === b.returnDay) &&
   [...a.workWith].sort().join() === [...b.workWith].sort().join();
 
 /**
