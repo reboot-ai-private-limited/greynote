@@ -186,6 +186,7 @@ const ROUTES: Record<string, Href> = {
   '/leave': '/leave',
   '/dcr': '/summary',
   '/secondary': '/secondary-sales',
+  '/doctor-sales': '/doctor-sales',
   '/sample-requests': '/sample-requests',
   '/doctors': '/my-requests',
   '/chemists': '/my-requests',
