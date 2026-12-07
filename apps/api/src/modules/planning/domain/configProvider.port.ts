@@ -17,4 +17,5 @@ export const PLANNING_CONFIG_KEYS = {
   carryOverForever: 'CALL_CARRY_OVER_FOREVER',
   carryOverDays: 'CALL_CARRY_OVER_DAYS',
   managerMaxDoctors: 'MANAGER_PLAN_DOCTORS_MAX',
+  mrMaxDoctors: 'MR_PLAN_DOCTORS_MAX',
 } as const;

@@ -8,8 +8,6 @@ import type { CalledDoctorsPort, DoctorDirectoryPort } from '../domain/doctorDir
 import { workPlaceOf, type PlannedDoctor, type WorkAt } from '../domain/plan.js';
 import { planStatus } from './planViews.js';
 
-/** Most doctors one day's plan may list. */
-export const MAX_PLAN_DOCTORS = 50;
 
 const parseDays = (value: string): number => {
   const n = Number(value);
@@ -140,7 +138,7 @@ export class CarryOver {
   async compose(
     plan: Pick<DailyPlan, 'userId' | 'planDate' | 'routeIds'> & { toPlaceId?: string | null | undefined; fromPlaceId?: string | null | undefined; workAt?: WorkAt | null | undefined },
     pickedIds: string[],
-    scope: { people: string[]; max: number; anyRoute?: boolean } = { people: [plan.userId], max: MAX_PLAN_DOCTORS },
+    scope: { people: string[]; max: number; anyRoute?: boolean } = { people: [plan.userId], max: Number.POSITIVE_INFINITY },
   ): Promise<PlannedDoctor[]> {
     const unique = [...new Set(pickedIds)];
     const owed = await this.pending(plan.userId, plan.planDate, scope.people);

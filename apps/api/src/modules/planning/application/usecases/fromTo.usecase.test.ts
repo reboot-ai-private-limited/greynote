@@ -89,3 +89,17 @@ describe('a Tour Plan day is one From → To along a typed route (2026-11-26)', 
     await expect(useCase.places({ id: 'mr', role: 'FIELD' }, 'zsm')).rejects.toMatchObject({ statusCode: 403 });
   });
 });
+
+describe('how many doctors a day may list (2026-12-08)', () => {
+  const sixty = Array.from({ length: 60 }, (_, i) => ({ id: `d${i}`, routeId: 'r-main', placeId: 'main' }) as { id: string; routeId: string });
+  const plan = { userId: 'mr', planDate: '2026-12-02', routeIds: ['r-main'], toPlaceId: 'main' };
+
+  it('has no limit for an MR unless Admin sets one', async () => {
+    const { carryOver, doctors, scope, config } = setup();
+    doctors.set('mr', sixty);
+    const ids = sixty.map((d) => d.id);
+    await expect(carryOver.compose(plan, ids, await scope.doctorScope('mr', []))).resolves.toHaveLength(60);
+    config.values['MR_PLAN_DOCTORS_MAX'] = '55';
+    await expect(carryOver.compose(plan, ids, await scope.doctorScope('mr', []))).rejects.toMatchObject({ statusCode: 400 });
+  });
+});

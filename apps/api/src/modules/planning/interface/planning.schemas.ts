@@ -31,7 +31,7 @@ export const planDaySchema = z.object({
 /** The doctors to call on a day (the route stays the Monthly Plan's). Missed calls still owed are added by the server. */
 export const setDailyPlanDoctorsBodySchema = z.object({
   planDate: planDateSchema,
-  doctorIds: z.array(objectIdSchema).max(50),
+  doctorIds: z.array(objectIdSchema).max(500),
 });
 
 /**

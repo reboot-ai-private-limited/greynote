@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { usePlaces } from '@/hooks/use-places';
@@ -6,6 +6,7 @@ import { Spacing } from '@/constants/theme';
 import { useCallDoctors } from '@/hooks/use-call-doctors';
 import { useTheme } from '@/hooks/use-theme';
 import type { PlannedDoctor } from '@/lib/planning';
+import { refreshNow } from '@/offline';
 import { useCachedSource } from '@/offline/cache';
 import { prettyDay } from '@/offline/day';
 import type { FieldMasterDataSnapshot } from '@/types/sync';
@@ -54,6 +55,10 @@ export function PlanDoctorsPicker({ routeIds, toPlaceId, limitToRoutes, onlyIds,
   const master = useCachedSource<FieldMasterDataSnapshot>('fieldMasterData');
   const { isManager, doctors: callDoctors, byId: callDoctorById } = useCallDoctors();
   const { whereOf } = usePlaces();
+  // A doctor or chemist approved a moment ago must be pickable now, not at the next 15-minute pull. Offline keeps the saved list.
+  useEffect(() => {
+    void refreshNow();
+  }, []);
 
   const { owedRows, pickRows, options } = useMemo(() => {
     // Where the day works decides its doctors: its working place (To, or From on a day that ends back home), or for an older day its routes.
