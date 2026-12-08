@@ -3375,3 +3375,8 @@ Someone already over the limit keeps everyone; they only can't take more. The em
 - Paid with a salary month (lines on the run) or separately. TDS, PF, other cut and employer PF are typed by hand, default 0.
 - Finance cost "Incentives": full amount plus employer PF, in the period's last month; taken out of Salary.
 - The employee is notified; `GET /incentives/mine` returns only their own. The field app shows them on its Incentives screen.
+
+## 2026-12-08: Doctor Sales has no manager team report
+
+- Approving an MR's month is the only step; every manager above sees it in the live team total.
+- Team submit is refused and `canSubmit` is false, so older apps hide the button. Secondary Sales team reports are unchanged.
