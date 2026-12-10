@@ -16,7 +16,7 @@ import { OutletPicker, type OutletOption } from './outlet-picker';
 import { TextField } from './text-field';
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
-import { Pill } from './ui-cards';
+import { CollapsibleSection, Pill, sym } from './ui-cards';
 
 /** The MR's tick list gets a search box from this many doctors (2026-12-08). */
 const SEARCH_FROM = 6;
@@ -99,6 +99,8 @@ export function PlanDoctorsPicker({ routeIds, toPlaceId, limitToRoutes, onlyIds,
         });
       return { owedRows, options, pickRows: picked.filter((id) => !owedIds.has(id)).map(row).sort(byName) };
     }
+    // A locked plan lists the doctors on it, whoever and wherever they are: the filter below is for choosing, not for showing.
+    if (readOnly) return { owedRows, options: [], pickRows: picked.filter((id) => !owedIds.has(id)).map(row).sort(byName) };
     const onRoutes = doctors
       .filter((d) => onDay(d) && !owedIds.has(d.id))
       .map((d) => row(d.id))
@@ -107,8 +109,7 @@ export function PlanDoctorsPicker({ routeIds, toPlaceId, limitToRoutes, onlyIds,
     const others = picked
       .filter((id) => !known.has(id) && !owedIds.has(id))
       .map((id) => ({ id, name: 'Team member’s doctor', photoUrl: null, sub: 'From the people you work with' }));
-    const mine = readOnly ? onRoutes.filter((r) => picked.includes(r.id)) : onRoutes;
-    return { owedRows, options: [], pickRows: [...mine, ...others] };
+    return { owedRows, options: [], pickRows: [...onRoutes, ...others] };
   }, [master.data, routeIds, toPlaceId, limitToRoutes, onlyIds, owed, picked, readOnly, isManager, callDoctors, callDoctorById, tooSoon, whereOf]);
 
   if (readOnly && owedRows.length === 0 && pickRows.length === 0) return null;
@@ -121,9 +122,51 @@ export function PlanDoctorsPicker({ routeIds, toPlaceId, limitToRoutes, onlyIds,
   const searchable = !isManager && !readOnly && uncalled.length >= SEARCH_FROM;
   const needle = searchable ? search.trim().toLowerCase() : '';
   const shownPicks = needle ? uncalled.filter((r) => `${r.name} ${r.sub}`.toLowerCase().includes(needle)) : uncalled;
-  const calledNames = [...owedRows, ...pickRows.filter((r) => picked.includes(r.id))].filter((r) => called(r.id)).map((r) => r.name);
+  const calledRows = [...owedRows, ...pickRows.filter((r) => picked.includes(r.id))].filter((r) => called(r.id));
 
   const toggle = (id: string) => onChange(picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id]);
+
+  // A day that is sent or approved: what is still to call, and what is already called today (from this phone's own call records), each folding away.
+  if (readOnly) {
+    const carriedRow = (r: (typeof owedRows)[number]) => (
+      <ThemedView key={r.id} type="backgroundElement" style={[styles.row, { borderColor: theme.primary }]}>
+        <DoctorAvatar name={r.name} photoUrl={r.photoUrl} size={36} />
+        <ThemedView type="backgroundElement" style={styles.text}>
+          <ThemedText type="smallBold">{r.name}</ThemedText>
+          <View style={styles.tag}>
+            <Pill text={r.since ? `Carried in · ${prettyDay(r.since)}` : 'Carried in'} accent="amber" />
+          </View>
+          {r.sub ? <ThemedText type="small" themeColor="textSecondary">{r.sub}</ThemedText> : null}
+        </ThemedView>
+      </ThemedView>
+    );
+    const plainRow = (r: { id: string; name: string; photoUrl: string | null; sub: string }, done?: boolean) => (
+      <ThemedView key={r.id} type="backgroundElement" style={styles.row}>
+        <DoctorAvatar name={r.name} photoUrl={r.photoUrl} size={36} />
+        <ThemedView type="backgroundElement" style={styles.text}>
+          <ThemedText type="smallBold">{r.name}</ThemedText>
+          {r.sub ? <ThemedText type="small" themeColor="textSecondary">{r.sub}</ThemedText> : null}
+        </ThemedView>
+        {done ? <Pill text="Called" accent="green" /> : null}
+      </ThemedView>
+    );
+    const owedIds = new Set(owedRows.map((r) => r.id));
+    const toCall = shownOwed.length + uncalled.length;
+    return (
+      <View style={styles.list}>
+        <CollapsibleSection icon={sym('stethoscope', 'medical_services')} accent="blue" title="To call" count={toCall} summary={shownOwed.length > 0 ? `${shownOwed.length} carried in from earlier days` : undefined} defaultOpen>
+          {shownOwed.map(carriedRow)}
+          {uncalled.map((r) => plainRow(r))}
+          {toCall === 0 ? <ThemedText type="small" themeColor="textSecondary">{calledRows.length > 0 ? 'Every doctor on the plan is called.' : 'No doctor is on the plan.'}</ThemedText> : null}
+        </CollapsibleSection>
+        {calledRows.length > 0 ? (
+          <CollapsibleSection icon={sym('checkmark.circle', 'check_circle')} accent="green" title="Called today" count={calledRows.length} summary={calledRows.map((r) => r.name).join(', ')}>
+            {calledRows.map((r) => (owedIds.has(r.id) ? <View key={r.id}>{plainRow(r, true)}</View> : plainRow(r, true)))}
+          </CollapsibleSection>
+        ) : null}
+      </View>
+    );
+  }
 
   // Its own column with a gap: inside a wrapper (such as a form field) the rows would otherwise sit flush against each other.
   return (
@@ -224,10 +267,19 @@ export function PlanDoctorsPicker({ routeIds, toPlaceId, limitToRoutes, onlyIds,
           </Pressable>
         );
       })}
-      {calledNames.length > 0 ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          {`Already called: ${calledNames.length}`}
-        </ThemedText>
+      {calledRows.length > 0 ? (
+        <CollapsibleSection icon={sym('checkmark.circle', 'check_circle')} accent="green" title="Called today" count={calledRows.length} summary={calledRows.map((r) => r.name).join(', ')}>
+          {calledRows.map((r) => (
+            <ThemedView key={r.id} type="backgroundElement" style={styles.row}>
+              <DoctorAvatar name={r.name} photoUrl={r.photoUrl} size={36} />
+              <ThemedView type="backgroundElement" style={styles.text}>
+                <ThemedText type="smallBold">{r.name}</ThemedText>
+                {r.sub ? <ThemedText type="small" themeColor="textSecondary">{r.sub}</ThemedText> : null}
+              </ThemedView>
+              <Pill text="Called" accent="green" />
+            </ThemedView>
+          ))}
+        </CollapsibleSection>
       ) : null}
     </View>
   );
